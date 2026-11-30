@@ -37,6 +37,14 @@ def _save(data: dict) -> None:
     tmp.replace(PEAKS_FILE)
 
 
+def count_saved_peaks(guild_id: Optional[int] = None) -> int:
+    """Number of Discord IDs in peak_ranks.json (one server, or all servers if no ID given)."""
+    data = _load()
+    if guild_id is not None:
+        return len(data.get(str(guild_id), {}))
+    return sum(len(users) for users in data.values())
+
+
 # ---------- the peak rule ----------
 def _check(stored: Optional[int], current: Optional[int]) -> tuple[Optional[int], bool]:
     """

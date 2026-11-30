@@ -7,9 +7,10 @@ from discord.ext import commands, tasks
 from dotenv import load_dotenv
 
 from channel_setup import setup_guild_channels, get_guild_channels
-from member_list import init_guild_members
 from leaderboard import build_leaderboard, get_leaderboard_message_id, set_leaderboard_message_id
-from peak_rank import check_peaks
+from member_list import init_guild_members, count_tracked_users
+from peak_rank import check_peaks, count_saved_peaks
+from rank_pass import check_passes, count_saved_lrs
 
 # Loading environment file
 load_dotenv()
@@ -44,6 +45,17 @@ class MyBot(commands.Bot):
             except Exception:
                 print(f"[{guild.name}] init_guild_members failed:")
                 traceback.print_exc()
+        print("Startup ID counts:\n")
+        for guild in self.guilds:
+            print(
+                f"  [{guild.name}] tracked_users: {count_tracked_users(guild.id)}, "
+                f"peak_ranks: {count_saved_peaks(guild.id)}, "
+                f"rank_pass: {count_saved_lrs(guild.id)}"
+            )
+            print(
+                f"  total: tracked_users {count_tracked_users()}, "
+                f"peak_ranks {count_saved_peaks()}, rank_pass {count_saved_lrs()}"
+            )
 
     async def on_guild_join(self, guild: discord.Guild):
         print(f"Joined {guild.name} ({guild.id})")
@@ -128,6 +140,30 @@ async def update_peak_ranks():
 
 @update_peak_ranks.before_loop
 async def before_update_peak_ranks():
+    await bot.wait_until_ready()
+
+@tasks.loop(minutes=10)
+async def update_rank_passes():
+    for guild in bot.guilds:
+        try:
+            channels = get_guild_channels(guild.id)
+            if not channels or "passing" not in channels:
+                continue
+            channel = bot.get_channel(channels["passing"])
+            if channel is None:
+                continue
+
+            for text in await check_passes(guild):
+                await channel.send(text, allowed_mentions=discord.AllowedMentions.none())
+        except discord.Forbidden:
+            print(f"[{guild.name}] missing permission in passing channel")
+        except Exception:
+            print(f"[{guild.name}] rank pass check failed:")
+            traceback.print_exc()
+
+
+@update_rank_passes.before_loop
+async def before_update_rank_passes():
     await bot.wait_until_ready()
 
 

@@ -60,6 +60,14 @@ def get_tracked_profiles(guild_id: int) -> dict[int, Optional[str]]:
     return {int(uid): lounge for uid, lounge in _guild_users(_load(), guild_id).items()}
 
 
+def count_tracked_users(guild_id: Optional[int] = None) -> int:
+    """Number of Discord IDs in tracked_users.json (one server, or all servers if no ID given)."""
+    data = _load()
+    if guild_id is not None:
+        return len(data.get(str(guild_id), {}))
+    return sum(len(users) for users in data.values())
+
+
 def add_tracked_user(guild_id: int, user_id: int, lounge: Optional[str] = None) -> bool:
     """Add a user (and optionally their ladder profile). Returns True if newly added."""
     data = _load()

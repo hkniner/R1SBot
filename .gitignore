@@ -7,3 +7,4 @@ discord.log
 tracked_users.json
 leaderboard_messages.json
 peak_ranks.json
+rank_pass.json
