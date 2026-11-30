@@ -1,2 +1,6 @@
 # env files
 .env*
+
+#discord logs and other logs
+.json*
+.log*
