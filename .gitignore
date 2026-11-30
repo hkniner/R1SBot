@@ -2,5 +2,5 @@
 .env*
 
 #discord logs and other logs
-.json*
-.log*
+channel_config.json
+discord.log
