@@ -1,34 +1,48 @@
-import discord
-from discord.ext import commands
 import logging
-from dotenv import load_dotenv
 import os
+import traceback
+
+import discord
+from discord.ext import commands, tasks
+from dotenv import load_dotenv
 
 from channel_setup import setup_guild_channels, get_guild_channels
 from member_list import init_guild_members
+from leaderboard import build_leaderboard, get_leaderboard_message_id, set_leaderboard_message_id
 
 # Loading environment file
 load_dotenv()
 token = os.getenv('DISCORD_TOKEN')
 
-# Logging + intents
-handler = logging.FileHandler(filename='discord.log', encoding='utf-8', mode='w')
+# Intents
 intents = discord.Intents.default()
 intents.message_content = True
 intents.members = True
 
+# Also write discord's logs to discord.log. Console logging stays on because we
+# don't pass log_handler to bot.run(), so errors show up in the terminal.
+file_handler = logging.FileHandler(filename='discord.log', encoding='utf-8', mode='w')
+logging.getLogger('discord').addHandler(file_handler)
+
 
 class MyBot(commands.Bot):
     async def setup_hook(self):
+        print("setup_hook: loading extensions...")
         await self.load_extension("member_list")
+        await self.load_extension("leaderboard")
         synced = await self.tree.sync()
         print(f"Synced {len(synced)} commands: {[c.name for c in synced]}")
+        update_leaderboards.start()
 
     async def on_ready(self):
         print(f"Logged in as {self.user}")
         for guild in self.guilds:
-            added = init_guild_members(guild)
-            print(f"[{guild.name}] init members: {added}")
+            try:
+                added = init_guild_members(guild)
+                print(f"[{guild.name}] init members: {added}")
+            except Exception:
+                print(f"[{guild.name}] init_guild_members failed:")
+                traceback.print_exc()
 
     async def on_guild_join(self, guild: discord.Guild):
         print(f"Joined {guild.name} ({guild.id})")
@@ -47,6 +61,44 @@ class MyBot(commands.Bot):
 bot = MyBot(command_prefix="!", intents=intents)
 
 
+@tasks.loop(minutes=10)
+async def update_leaderboards():
+    for guild in bot.guilds:
+        try:
+            channels = get_guild_channels(guild.id)
+            if not channels:
+                continue
+            channel = bot.get_channel(channels["leaderboard"])
+            if channel is None:
+                continue
+
+            embed = await build_leaderboard(guild)
+            if embed is None:
+                continue
+
+            msg_id = get_leaderboard_message_id(guild.id)
+            if msg_id:
+                try:
+                    msg = await channel.fetch_message(msg_id)
+                    await msg.edit(embed=embed)
+                    continue
+                except discord.NotFound:
+                    pass  # message was deleted, post a fresh one
+            msg = await channel.send(embed=embed)
+            set_leaderboard_message_id(guild.id, msg.id)
+        except discord.Forbidden:
+            print(f"[{guild.name}] missing permission in leaderboard channel")
+        except Exception:
+            # one bad server must not stop the loop for everyone else
+            print(f"[{guild.name}] leaderboard update failed:")
+            traceback.print_exc()
+
+
+@update_leaderboards.before_loop
+async def before_update_leaderboards():
+    await bot.wait_until_ready()
+
+
 # Extra command to rerun setup
 @bot.tree.command(name="setup", description="Re-run channel setup")
 @discord.app_commands.default_permissions(manage_guild=True)
@@ -57,5 +109,4 @@ async def setup_cmd(interaction: discord.Interaction):
 
 
 if __name__ == "__main__":
-    bot.run(token, log_handler=handler)
-
+    bot.run(token)
