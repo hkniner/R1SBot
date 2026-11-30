@@ -4,3 +4,5 @@
 #discord logs and other logs
 channel_config.json
 discord.log
+tracked_users.json
+

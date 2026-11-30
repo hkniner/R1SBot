@@ -3,53 +3,59 @@ from discord.ext import commands
 import logging
 from dotenv import load_dotenv
 import os
-from channel_setup import *
 
-#Loading environment file
+from channel_setup import setup_guild_channels, get_guild_channels
+from member_list import init_guild_members
+
+# Loading environment file
 load_dotenv()
 token = os.getenv('DISCORD_TOKEN')
 
-#Setting up discord intents
-handler = logging.FileHandler(filename='discord.log',encoding='utf-8',mode='w')
+# Logging + intents
+handler = logging.FileHandler(filename='discord.log', encoding='utf-8', mode='w')
 intents = discord.Intents.default()
 intents.message_content = True
 intents.members = True
 
-#Initalizing the bot
-bot = commands.Bot(command_prefix="!", intents=intents)
 
-#Setting up the guild id on join
-@bot.event
-async def on_guild_join(guild: discord.Guild):
-    guild_id = guild.id
-    print(f"Joined {guild.name} ({guild_id})")
+class MyBot(commands.Bot):
+    async def setup_hook(self):
+        await self.load_extension("member_list")
+        synced = await self.tree.sync()
+        print(f"Synced {len(synced)} commands: {[c.name for c in synced]}")
 
-    channels = await setup_guild_channels(guild)
+    async def on_ready(self):
+        print(f"Logged in as {self.user}")
+        for guild in self.guilds:
+            added = init_guild_members(guild)
+            print(f"[{guild.name}] init members: {added}")
 
-#Getting the guild channels
-@bot.event
-async def on_guild_join(guild: discord.Guild):
-    channels = await setup_guild_channels(guild)
-    if channels:
-        print(f"[{guild.name}] saved channels: {channels}")
-    else:
-        print(f"[{guild.name}] setup did not complete")
+    async def on_guild_join(self, guild: discord.Guild):
+        print(f"Joined {guild.name} ({guild.id})")
+        init_guild_members(guild)
 
-#Extra command to rerun setup
+        if get_guild_channels(guild.id):
+            return  # returning server, already configured
+
+        channels = await setup_guild_channels(guild)
+        if channels:
+            print(f"[{guild.name}] saved channels: {channels}")
+        else:
+            print(f"[{guild.name}] setup did not complete")
+
+
+bot = MyBot(command_prefix="!", intents=intents)
+
+
+# Extra command to rerun setup
 @bot.tree.command(name="setup", description="Re-run channel setup")
 @discord.app_commands.default_permissions(manage_guild=True)
+@discord.app_commands.guild_only()
 async def setup_cmd(interaction: discord.Interaction):
     await interaction.response.send_message("Setup card posted.", ephemeral=True)
     await setup_guild_channels(interaction.guild)
 
 
-@bot.event
-async def on_ready():
-    await bot.tree.sync()
-    print(f"Logged in as {bot.user}")
-
-
 if __name__ == "__main__":
-    bot.run(token)
-
+    bot.run(token, log_handler=handler)
 
