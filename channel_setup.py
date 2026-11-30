@@ -146,33 +146,8 @@ async def setup_guild_channels(guild: discord.Guild) -> Optional[dict]:
     return channels
 
 
-# ---------- wiring it up ----------
-intents = discord.Intents.default()
-bot = commands.Bot(command_prefix="!", intents=intents)
 
 
-@bot.event
-async def on_guild_join(guild: discord.Guild):
-    channels = await setup_guild_channels(guild)
-    if channels:
-        print(f"[{guild.name}] saved channels: {channels}")
-    else:
-        print(f"[{guild.name}] setup did not complete")
 
 
-# Optional: let admins re-run setup later
-@bot.tree.command(name="setup", description="Re-run channel setup")
-@discord.app_commands.default_permissions(manage_guild=True)
-async def setup_cmd(interaction: discord.Interaction):
-    await interaction.response.send_message("Setup card posted.", ephemeral=True)
-    await setup_guild_channels(interaction.guild)
 
-
-@bot.event
-async def on_ready():
-    await bot.tree.sync()
-    print(f"Logged in as {bot.user}")
-
-
-if __name__ == "__main__":
-    bot.run("YOUR_BOT_TOKEN")
