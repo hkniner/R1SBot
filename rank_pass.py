@@ -37,6 +37,14 @@ def _save(data: dict) -> None:
     tmp.replace(LR_FILE)
 
 
+def count_saved_lrs(guild_id: Optional[int] = None) -> int:
+    """Number of Discord IDs in rank_pass.json (one server, or all servers if no ID given)."""
+    data = _load()
+    if guild_id is not None:
+        return len(data.get(str(guild_id), {}))
+    return sum(len(users) for users in data.values())
+
+
 # ---------- the pass rule ----------
 def find_passes(old: dict[int, int], new: dict[int, int]) -> dict[int, list[int]]:
     """
