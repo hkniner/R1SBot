@@ -6,7 +6,6 @@ from typing import Optional
 import discord
 from discord.ext import commands
 
-# Where channel config will be saved and returned
 CONFIG_FILE = Path("channel_config.json")
 
 # key -> (label, description shown on the card)
@@ -14,6 +13,11 @@ CHANNEL_KEYS = {
     "leaderboard": ("Leaderboard", "Where the leaderboard is posted"),
     "passing": ("Passing Messages", "Where passing messages are sent"),
     "peak_rank": ("Peak Rank Messages", "Where peak rank announcements go"),
+}
+
+# key -> (label, description shown on the card)
+ROLE_KEYS = {
+    "ping_role": ("Ping Role", "Role pinged when messages are posted"),
 }
 
 
@@ -54,6 +58,16 @@ class ChannelSetupView(discord.ui.View):
             select.callback = self._make_callback(key, select)
             self.add_item(select)
 
+        for key, (label, _) in ROLE_KEYS.items():
+            role_select = discord.ui.RoleSelect(
+                placeholder=f"Select the {label}",
+                min_values=1,
+                max_values=1,
+                custom_id=f"setup_{key}",
+            )
+            role_select.callback = self._make_callback(key, role_select)
+            self.add_item(role_select)
+
     def _make_callback(self, key: str, select: discord.ui.ChannelSelect):
         async def callback(interaction: discord.Interaction):
             self.selected[key] = select.values[0].id
@@ -70,6 +84,10 @@ class ChannelSetupView(discord.ui.View):
             chan_id = self.selected.get(key)
             value = f"<#{chan_id}>" if chan_id else "*Not selected*"
             embed.add_field(name=label, value=f"{desc}\n{value}", inline=False)
+        for key, (label, desc) in ROLE_KEYS.items():
+            role_id = self.selected.get(key)
+            value = f"<@&{role_id}>" if role_id else "*Not selected*"
+            embed.add_field(name=label, value=f"{desc}\n{value}", inline=False)
         embed.set_footer(text="Only members with Manage Server can complete setup.")
         return embed
 
@@ -79,7 +97,8 @@ class ChannelSetupView(discord.ui.View):
             return await interaction.response.send_message(
                 "You need the Manage Server permission to do this.", ephemeral=True
             )
-        missing = [CHANNEL_KEYS[k][0] for k in CHANNEL_KEYS if k not in self.selected]
+        all_keys = {**CHANNEL_KEYS, **ROLE_KEYS}
+        missing = [all_keys[k][0] for k in all_keys if k not in self.selected]
         if missing:
             return await interaction.response.send_message(
                 f"Still missing: {', '.join(missing)}", ephemeral=True
@@ -124,7 +143,7 @@ async def setup_guild_channels(guild: discord.Guild) -> Optional[dict]:
     """
     Posts the setup card in the guild, waits for an admin to choose the
     leaderboard, passing, and peak rank channels, saves them, and returns:
-        {"leaderboard": <id>, "passing": <id>, "peak_rank": <id>}
+        {"leaderboard": <id>, "passing": <id>, "peak_rank": <id>, "ping_role": <id>}
     Returns None if setup timed out or no channel could be posted in.
     """
     channel = _find_setup_channel(guild)
@@ -146,8 +165,33 @@ async def setup_guild_channels(guild: discord.Guild) -> Optional[dict]:
     return channels
 
 
+# ---------- wiring it up ----------
+intents = discord.Intents.default()
+bot = commands.Bot(command_prefix="!", intents=intents)
 
 
+@bot.event
+async def on_guild_join(guild: discord.Guild):
+    channels = await setup_guild_channels(guild)
+    if channels:
+        print(f"[{guild.name}] saved channels: {channels}")
+    else:
+        print(f"[{guild.name}] setup did not complete")
 
 
+# Optional: let admins re-run setup later
+@bot.tree.command(name="setup", description="Re-run channel setup")
+@discord.app_commands.default_permissions(manage_guild=True)
+async def setup_cmd(interaction: discord.Interaction):
+    await interaction.response.send_message("Setup card posted.", ephemeral=True)
+    await setup_guild_channels(interaction.guild)
 
+
+@bot.event
+async def on_ready():
+    await bot.tree.sync()
+    print(f"Logged in as {bot.user}")
+
+
+if __name__ == "__main__":
+    bot.run("YOUR_BOT_TOKEN")
