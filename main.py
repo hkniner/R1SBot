@@ -20,8 +20,10 @@ intents.members = True
 class MyBot(commands.Bot):
     async def setup_hook(self):
         await self.load_extension("member_list")
-        await self.tree.sync()
-bot = commands.Bot(command_prefix="!", intents=intents)
+        synced = await self.tree.sync()
+        print(f"Synced {len(synced)} commands: {[c.name for c in synced]}")
+
+bot = MyBot(command_prefix="!", intents=intents)
 
 #Setting up the guild id on join
 @bot.event
