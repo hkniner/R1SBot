@@ -109,10 +109,39 @@ async def build_leaderboard(guild: discord.Guild) -> Optional[discord.Embed]:
 
     medals = {1: "🥇", 2: "🥈", 3: "🥉"}
     lines = []
+
     for i, e in enumerate(entries[:MAX_ROWS], start=1):
+        division = e["division"]
+        rank_emoji = ""
+
+        if division == "Iron":
+            rank_emoji = "<:Iron:1576805548412633119>"
+        elif division == "Copper":
+            rank_emoji = "<:Copper:1576805542410719292>"
+        elif division == "Bronze":
+            rank_emoji = "<:Bronze:1576805541114810469>"
+        elif division == "Silver":
+            rank_emoji = "<:Silver:1576805552984694885>"
+        elif division == "Gold":
+            rank_emoji = "<:Gold:1576805545510310059>"
+        elif division == "Platnium":
+            rank_emoji = "<:Platinum:1576805551013105684>"
+        elif division == "Emerald":
+            rank_emoji = "<:Emerald:1576805556570554438>"
+        elif division == "Ruby":
+            rank_emoji = "<:Ruby:1576805558131101797>"
+        elif division == "Diamond":
+            rank_emoji = "<:Diamond:1576805543975059466>"
+        elif division == "Pearl":
+            rank_emoji = "<:Pearl:1576805555249483837>"
+        elif division == "Master":
+            rank_emoji = "<:Master:1576805549687967815>"
+        elif division == "Grandmaster":
+            rank_emoji = "<:Grandmaster:1576805546684850309>"
+
         rank = medals.get(i, f"`#{i}`")
         div = f" · {e['division']}" if e["division"] else ""
-        lines.append(f"{rank} **{e['name']}** (<@{e['discord_id']}>) — LR **{e['lr']:,}** · MMR {e['mmr']:,}{div}")
+        lines.append(f"{rank} **{e['name']}** (<@{e['discord_id']}>) — LR **{e['lr']:,}** · MMR {e['mmr']:,}{div} {rank_emoji}")
 
     embed.description = "\n".join(lines)
     footer = f"{len(entries)} ranked, {len(profiles) - len(entries)} not found"
