@@ -1,11 +1,13 @@
 import discord
 from discord.ext import commands
+from discord.ext import tasks
 import logging
 from dotenv import load_dotenv
 import os
 
 from channel_setup import setup_guild_channels, get_guild_channels
 from member_list import init_guild_members
+from leaderboard import *
 
 # Loading environment file
 load_dotenv()
@@ -21,8 +23,10 @@ intents.members = True
 class MyBot(commands.Bot):
     async def setup_hook(self):
         await self.load_extension("member_list")
+        await self.load_extension("leaderboard")
         synced = await self.tree.sync()
         print(f"Synced {len(synced)} commands: {[c.name for c in synced]}")
+        update_leaderboards.start()
 
     async def on_ready(self):
         print(f"Logged in as {self.user}")
@@ -45,6 +49,39 @@ class MyBot(commands.Bot):
 
 
 bot = MyBot(command_prefix="!", intents=intents)
+
+@tasks.loop(minutes=10)
+async def update_leaderboards():
+    for guild in bot.guilds:
+        channels = get_guild_channels(guild.id)
+        if not channels:
+            continue
+        channel = bot.get_channel(channels["leaderboard"])
+        if channel is None:
+            continue
+
+        embed = await build_leaderboard(guild)
+        if embed is None:
+            continue
+
+        try:
+            msg_id = get_leaderboard_message_id(guild.id)
+            if msg_id:
+                try:
+                    msg = await channel.fetch_message(msg_id)
+                    await msg.edit(embed=embed)
+                    continue
+                except discord.NotFound:
+                    pass  # message was deleted, post a fresh one
+            msg = await channel.send(embed=embed)
+            set_leaderboard_message_id(guild.id, msg.id)
+        except discord.Forbidden:
+            print(f"[{guild.name}] missing permission in leaderboard channel")
+
+
+@update_leaderboards.before_loop
+async def before_update_leaderboards():
+    await bot.wait_until_ready()
 
 
 # Extra command to rerun setup
