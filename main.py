@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 from channel_setup import setup_guild_channels, get_guild_channels
 from member_list import init_guild_members
 from leaderboard import build_leaderboard, get_leaderboard_message_id, set_leaderboard_message_id
+from peak_rank import check_peaks
 
 # Loading environment file
 load_dotenv()
@@ -96,6 +97,37 @@ async def update_leaderboards():
 
 @update_leaderboards.before_loop
 async def before_update_leaderboards():
+    await bot.wait_until_ready()
+
+@tasks.loop(minutes=10)
+async def update_peak_ranks():
+    for guild in bot.guilds:
+        try:
+            channels = get_guild_channels(guild.id)
+            if not channels or "peak_rank" not in channels:
+                continue
+            channel = bot.get_channel(channels["peak_rank"])
+            if channel is None:
+                continue
+
+            role_id = channels.get("ping_role")
+
+            
+            for embed in await check_peaks(guild):
+                await channel.send(
+                    content=f"<@&{role_id}>" if role_id else None,
+                    embed=embed,
+                    allowed_mentions=discord.AllowedMentions(roles=True),
+                )
+        except discord.Forbidden:
+            print(f"[{guild.name}] missing permission in peak rank channel")
+        except Exception:
+            print(f"[{guild.name}] peak rank check failed:")
+            traceback.print_exc()
+
+
+@update_peak_ranks.before_loop
+async def before_update_peak_ranks():
     await bot.wait_until_ready()
 
 

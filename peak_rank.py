@@ -1,5 +1,6 @@
 import asyncio
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
@@ -81,11 +82,24 @@ def _build_embed(user_id: int, player: dict, changes: dict) -> discord.Embed:
     return embed
 
 
+def _format_rating(label: str, value: Optional[int], bold: bool) -> str:
+    """'LR 4,869' (or 'LR –' if unknown), wrapped in ** ** when this rating just peaked."""
+    shown = f"{label} {value:,}" if value is not None and value >= 0 else f"{label} –"
+    return f"**{shown}**" if bold else shown
+
+
+@dataclass
+class PeakAnnouncement:
+    text: str            # message text, with the player and the peaked rating(s) in bold
+    embed: discord.Embed
+
+
 # ---------- the function main.py calls ----------
-async def check_peaks(guild: discord.Guild) -> list[discord.Embed]:
+async def check_peaks(guild: discord.Guild) -> list[PeakAnnouncement]:
     """
     Looks up every tracked player, compares their peak MMR/LR to the last announced
-    peak, saves the new baselines, and returns one embed per player who hit a new peak.
+    peak, saves the new baselines, and returns one announcement (text + embed) per player
+    who hit a new peak.
     """
     profiles = get_tracked_profiles(guild.id)
     if not profiles:
@@ -122,7 +136,13 @@ async def check_peaks(guild: discord.Guild) -> list[discord.Embed]:
             baselines[str(uid)] = new_saved
             changed = True
         if changes:
-            embeds.append(_build_embed(uid, player, changes))
+            name = discord.utils.escape_markdown(player["player_name"])
+            lr = _format_rating("LR", player.get("peak_lr"), "LR" in changes)
+            mmr = _format_rating("MMR", player.get("peak_mmr"), "MMR" in changes)
+            embeds.append(PeakAnnouncement(
+                text=f"**{name}** hit a new peak! {lr} · {mmr}",
+                embed=_build_embed(uid, player, changes),
+            ))
 
     if changed:
         data[str(guild.id)] = baselines
