@@ -4,6 +4,7 @@ import logging
 from dotenv import load_dotenv
 import os
 from channel_setup import *
+from member_list import *
 
 #Loading environment file
 load_dotenv()
@@ -16,6 +17,10 @@ intents.message_content = True
 intents.members = True
 
 #Initalizing the bot
+class MyBot(commands.Bot):
+    async def setup_hook(self):
+        await self.load_extension("member_list")
+        await self.tree.sync()
 bot = commands.Bot(command_prefix="!", intents=intents)
 
 #Setting up the guild id on join
