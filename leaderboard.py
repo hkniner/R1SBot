@@ -7,43 +7,25 @@ from typing import Optional
 
 import aiohttp
 import discord
-from discord import app_commands
 from discord.ext import commands
 
-from member_list import get_tracked_users
+from member_list import get_tracked_profiles
 
 # ---------- settings ----------
 API_BASE = os.getenv("LADDER_API_BASE", "https://www.mkwlounge.gg/api")  # confirm this
-LADDER_TYPE = "rt"
+LADDER_TYPE = "rt"          # "rt" or "ct"
 MAX_ROWS = 40               # keeps the embed under Discord's 4096-char limit
 CONCURRENCY = 5             # simultaneous API requests
-USE_DISPLAY_NAME_FALLBACK = True  # if a user hasn't linked, try their server nickname
+USE_DISPLAY_NAME_FALLBACK = True  # if a user has no linked profile, try their server nickname
 
-LINKS_FILE = Path(__file__).parent / "lounge_links.json"
 MESSAGES_FILE = Path(__file__).parent / "leaderboard_messages.json"
 
 
-# ---------- tiny JSON helpers ----------
+# ---------- remember which message is the leaderboard ----------
 def _load(path: Path) -> dict:
     return json.loads(path.read_text()) if path.exists() else {}
 
 
-def _save(path: Path, data: dict) -> None:
-    path.write_text(json.dumps(data, indent=2))
-
-
-# ---------- discord id -> lounge profile link ----------
-def set_lounge_link(guild_id: int, user_id: int, lounge: str) -> None:
-    data = _load(LINKS_FILE)
-    data.setdefault(str(guild_id), {})[str(user_id)] = lounge
-    _save(LINKS_FILE, data)
-
-
-def get_lounge_link(guild_id: int, user_id: int) -> Optional[str]:
-    return _load(LINKS_FILE).get(str(guild_id), {}).get(str(user_id))
-
-
-# ---------- remember which message is the leaderboard ----------
 def get_leaderboard_message_id(guild_id: int) -> Optional[int]:
     return _load(MESSAGES_FILE).get(str(guild_id))
 
@@ -51,7 +33,7 @@ def get_leaderboard_message_id(guild_id: int) -> Optional[int]:
 def set_leaderboard_message_id(guild_id: int, message_id: int) -> None:
     data = _load(MESSAGES_FILE)
     data[str(guild_id)] = message_id
-    _save(MESSAGES_FILE, data)
+    MESSAGES_FILE.write_text(json.dumps(data, indent=2))
 
 
 # ---------- API ----------
@@ -81,8 +63,8 @@ async def fetch_player(session: aiohttp.ClientSession, sem: asyncio.Semaphore, i
     return data["results"][0]
 
 
-async def _lookup(session, sem, guild: discord.Guild, user_id: int) -> Optional[dict]:
-    identifier = get_lounge_link(guild.id, user_id)
+async def _lookup(session, sem, guild: discord.Guild, user_id: int, lounge: Optional[str]) -> Optional[dict]:
+    identifier = lounge
     if identifier is None and USE_DISPLAY_NAME_FALLBACK:
         member = guild.get_member(user_id)
         identifier = member.display_name if member else None
@@ -104,13 +86,15 @@ async def _lookup(session, sem, guild: discord.Guild, user_id: int) -> Optional[
 # ---------- the function main.py calls ----------
 async def build_leaderboard(guild: discord.Guild) -> Optional[discord.Embed]:
     """Returns the leaderboard embed for a server, sorted by LR, or None if nobody is tracked."""
-    user_ids = get_tracked_users(guild.id)
-    if not user_ids:
+    profiles = get_tracked_profiles(guild.id)  # {discord_id: ladder player_id or None}
+    if not profiles:
         return None
 
     sem = asyncio.Semaphore(CONCURRENCY)
     async with aiohttp.ClientSession() as session:
-        results = await asyncio.gather(*(_lookup(session, sem, guild, uid) for uid in user_ids))
+        results = await asyncio.gather(
+            *(_lookup(session, sem, guild, uid, lounge) for uid, lounge in profiles.items())
+        )
 
     entries = sorted((e for e in results if e), key=lambda e: e["lr"], reverse=True)
 
@@ -120,7 +104,7 @@ async def build_leaderboard(guild: discord.Guild) -> Optional[discord.Embed]:
         timestamp=datetime.now(timezone.utc),
     )
     if not entries:
-        embed.description = "No ladder profiles found yet. Use `/setlounge` to link yours."
+        embed.description = "No ladder profiles found yet. Use `/addme` with your player ID or name to link yours."
         return embed
 
     medals = {1: "🥇", 2: "🥈", 3: "🥉"}
@@ -131,33 +115,13 @@ async def build_leaderboard(guild: discord.Guild) -> Optional[discord.Embed]:
         lines.append(f"{rank} **{e['name']}** (<@{e['discord_id']}>) — LR **{e['lr']:,}** · MMR {e['mmr']:,}{div}")
 
     embed.description = "\n".join(lines)
-    footer = f"{len(entries)} players ranked"
+    footer = f"{len(entries)} ranked, {len(profiles) - len(entries)} not found"
     if len(entries) > MAX_ROWS:
         footer += f" (top {MAX_ROWS} shown)"
     embed.set_footer(text=footer + " · Updates every 10 minutes")
     return embed
 
 
-# ---------- link command ----------
-class Leaderboard(commands.Cog):
-    def __init__(self, bot: commands.Bot):
-        self.bot = bot
-
-    @app_commands.command(name="setlounge", description="Link your ladder profile (player ID or exact name)")
-    @app_commands.describe(lounge="Your ladder player ID or exact player name")
-    @app_commands.guild_only()
-    async def setlounge(self, interaction: discord.Interaction, lounge: str):
-        await interaction.response.defer(ephemeral=True)
-        async with aiohttp.ClientSession() as session:
-            player = await fetch_player(session, asyncio.Semaphore(1), lounge.strip())
-        if player is None:
-            return await interaction.followup.send("I couldn't find that player on the ladder.", ephemeral=True)
-
-        set_lounge_link(interaction.guild_id, interaction.user.id, lounge.strip())
-        await interaction.followup.send(
-            f"Linked you to **{player['player_name']}** (LR {player['current_lr']:,}).", ephemeral=True
-        )
-
-
+# Kept so `load_extension("leaderboard")` in main.py still works; this module adds no commands now.
 async def setup(bot: commands.Bot):
-    await bot.add_cog(Leaderboard(bot))
+    pass
