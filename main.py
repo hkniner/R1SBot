@@ -7,10 +7,10 @@ from discord.ext import commands, tasks
 from dotenv import load_dotenv
 
 from channel_setup import setup_guild_channels, get_guild_channels
-from member_list import init_guild_members
 from leaderboard import build_leaderboard, get_leaderboard_message_id, set_leaderboard_message_id
-from peak_rank import check_peaks
-from rank_pass import check_passes
+from member_list import init_guild_members, count_tracked_users
+from peak_rank import check_peaks, count_saved_peaks
+from rank_pass import check_passes, count_saved_lrs
 
 # Loading environment file
 load_dotenv()
@@ -45,6 +45,17 @@ class MyBot(commands.Bot):
             except Exception:
                 print(f"[{guild.name}] init_guild_members failed:")
                 traceback.print_exc()
+        print("Startup ID counts:\n")
+        for guild in self.guilds:
+            print(
+                f"  [{guild.name}] tracked_users: {count_tracked_users(guild.id)}, "
+                f"peak_ranks: {count_saved_peaks(guild.id)}, "
+                f"rank_pass: {count_saved_lrs(guild.id)}"
+            )
+            print(
+                f"  total: tracked_users {count_tracked_users()}, "
+                f"peak_ranks {count_saved_peaks()}, rank_pass {count_saved_lrs()}"
+            )
 
     async def on_guild_join(self, guild: discord.Guild):
         print(f"Joined {guild.name} ({guild.id})")
