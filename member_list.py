@@ -46,6 +46,16 @@ def remove_tracked_user(guild_id: int, user_id: int) -> bool:
     _save(data)
     return True
 
+def init_guild_members(guild: discord.Guild) -> int:
+    """Fill a server's list with all non-bot members, but only if it has no list yet."""
+    data = _load()
+    if str(guild.id) in data:
+        return 0  # already initialized, don't undo anyone's /removeme
+    users = [m.id for m in guild.members if not m.bot]
+    data[str(guild.id)] = users
+    _save(data)
+    return len(users)
+
 
 # ---------- commands ----------
 class MemberList(commands.Cog):
