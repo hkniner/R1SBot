@@ -1,5 +1,6 @@
 import asyncio
 import json
+import traceback
 from pathlib import Path
 from typing import Optional
 
@@ -21,13 +22,23 @@ MEMBERS_FILE = Path(__file__).parent / "tracked_users.json"
 
 # ---------- persistence ----------
 def _load() -> dict:
-    if MEMBERS_FILE.exists():
-        return json.loads(MEMBERS_FILE.read_text())
-    return {}
+    if not MEMBERS_FILE.exists():
+        return {}
+    try:
+        text = MEMBERS_FILE.read_text().strip()
+        return json.loads(text) if text else {}  # an empty file counts as "no data yet"
+    except json.JSONDecodeError:
+        # Corrupt file: keep a copy for inspection and start fresh instead of crashing
+        MEMBERS_FILE.replace(MEMBERS_FILE.with_suffix(".json.bak"))
+        print("tracked_users.json was unreadable; moved it to tracked_users.json.bak")
+        return {}
 
 
 def _save(data: dict) -> None:
-    MEMBERS_FILE.write_text(json.dumps(data, indent=2))
+    # Write to a temp file, then swap it in, so a crash mid-write can't leave an empty file
+    tmp = MEMBERS_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, indent=2))
+    tmp.replace(MEMBERS_FILE)
 
 
 def _guild_users(data: dict, guild_id: int) -> dict:
@@ -85,6 +96,15 @@ def init_guild_members(guild: discord.Guild) -> int:
 class MemberList(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+
+    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        # Without this, an error after defer() leaves Discord stuck on "thinking..."
+        traceback.print_exception(type(error), error, error.__traceback__)
+        msg = "Something went wrong. Check the bot's console for the error."
+        if interaction.response.is_done():
+            await interaction.followup.send(msg, ephemeral=True)
+        else:
+            await interaction.response.send_message(msg, ephemeral=True)
 
     @app_commands.command(name="addme", description="Add yourself to the leaderboard list")
     @app_commands.describe(lounge="Your ladder player ID or exact player name (optional)")
